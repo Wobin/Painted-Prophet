@@ -1,7 +1,7 @@
 --[[
 	Name: Painted Prophet
 	Author: Wobin
-	Date: 14/10/2026
+	Date: 07/12/2026
 	Repository: https://github.com/Wobin/Painted-Prophet
 ]]--
 
@@ -31,13 +31,13 @@ local RING_TEMPLATE = "renegade_psyker_boss_circle_dance"
 local RING_CLOUD = "decal_ring_center"
 local RING_SLOT = "decal"
 local RING_VARIABLE = "color_tint"
-local MATERIAL_FORMAT = { expected = 62, probe = "../bundle/data/e9/e90383bc561fd9ae" }
+local MATERIAL_FORMAT = { expected = 68, probe = "../bundle/data/e9/e90383bc561fd9ae" }
 local REDIRECT_CONTRACT = "painted_prophet/live_hsv"
 local REDIRECTS = {
 	{
 		stock = "data/ed/eda5ef3da1b851e0",
 		file = "payload/eda5ef3da1b851e0.livehsv",
-		sha256 = "11e455025911b9a79b32e4e0908d8b93a7288c5ed59c3fd8474aca64deda1fbb",
+		sha256 = "b21ef9102d90275d3166f9185ac9c50740b6ae1cb6cd9367aaef4bf89e8104de",
 		material = "\142\011\215\088\161\250\147\157",
 	},
 }
@@ -188,9 +188,6 @@ local CLOUD = {
 	spores_e4a8aa4b = "\205\053\149\218\059\229\030\007",
 	climax_flies_6a94945b = "\052\251\110\109\152\021\009\008",
 	impact_flies_c1d37aad = "\131\139\091\161\101\212\017\243",
-	impact_08963273 = "\055\181\097\118\047\219\220\165",
-	impact_0ba78e70 = "\135\029\228\079\003\134\069\177",
-	impact_81e0d74a = "\219\236\248\093\103\134\173\039",
 	smoke_31e6394a = "\190\168\097\137\041\049\017\163",
 	warp_chunk_d1653945 = "\179\118\009\187\068\123\154\181",
 	warp_b1a346c7 = "\135\133\145\037\163\224\190\030",
@@ -199,8 +196,8 @@ local CLOUD = {
 	pulse_47f9f7e2 = "\134\034\135\148\106\006\169\229",
 }
 
-local function rgb(cand, variable)
-	return { cand = cand, kind = "rgb", variable = variable }
+local function rgb(cand, variable, scale)
+	return { cand = cand, kind = "rgb", variable = variable, scale = scale or 1 }
 end
 
 local function hsv(cand)
@@ -208,7 +205,10 @@ local function hsv(cand)
 end
 
 local SPLATTER = "material_variable_97b30de8"
-local WARP_CLOUD = "material_variable_5262b8a1"
+local WARP_HOT = "material_variable_5262b8a1_2c1aaf5d"
+local WARP_BODY = "material_variable_a550d474"
+local WARP_SHADE = "material_variable_7782f2ca"
+local WARP_SHADE_SCALE = 0.25
 local GAS = "lerp_color_b"
 
 local function list(...)
@@ -225,6 +225,10 @@ local function list(...)
 	end
 
 	return out
+end
+
+local function warp_cloud(cand)
+	return { rgb(cand, WARP_HOT), rgb(cand, WARP_BODY), rgb(cand, WARP_SHADE, WARP_SHADE_SCALE) }
 end
 
 local function table_clouds(variable)
@@ -244,15 +248,15 @@ local EFFECTS = {
 	[EFFECT_PREFIX .. "renegade_wizard_staff_anticipation_nurgle_01"] = { family = "nurgle", clouds = { hsv(CLOUD.core_256be307), rgb(CLOUD.spores_e4a8aa4b, GAS) } },
 	[EFFECT_PREFIX .. "renegade_wizard_staff_climax_nurgle_01"] = { family = "nurgle", clouds = list(hsv(CLOUD.core_256be307), table_clouds(SPLATTER), rgb(CLOUD.climax_flies_6a94945b, GAS)) },
 	[EFFECT_PREFIX .. "renegade_wizard_projectile_nurgle"] = { family = "nurgle", clouds = { hsv(CLOUD.core_256be307), rgb(CLOUD.smoke_31e6394a, "material_variable_a4b8203b") } },
-	[EFFECT_PREFIX .. "renegade_wizard_projectile_nurgle_impact"] = { family = "nurgle", clouds = list(hsv(CLOUD.core_256be307), table_clouds(SPLATTER), rgb(CLOUD.impact_08963273, SPLATTER), rgb(CLOUD.impact_0ba78e70, SPLATTER), rgb(CLOUD.impact_81e0d74a, SPLATTER), rgb(CLOUD.impact_flies_c1d37aad, GAS)) },
+	[EFFECT_PREFIX .. "renegade_wizard_projectile_nurgle_impact"] = { family = "nurgle", clouds = list(hsv(CLOUD.core_256be307), table_clouds(SPLATTER), rgb(CLOUD.impact_flies_c1d37aad, GAS)) },
 	[EFFECT_PREFIX .. "renegade_wizard_projectile_nurgle_dissipate"] = { family = "nurgle", clouds = { hsv(CLOUD.core_256be307) } },
-	[EFFECT_PREFIX .. "renegade_wizard_wall_nurgle"] = { family = "nurgle", clouds = { rgb(CLOUD.warp_chunk_d1653945, WARP_CLOUD) } },
-	[EFFECT_PREFIX .. "renegade_wizard_projectile_warp"] = { family = "warp", clouds = { rgb(CLOUD.warp_chunk_d1653945, WARP_CLOUD), rgb(CLOUD.warp_b1a346c7, WARP_CLOUD) } },
-	[EFFECT_PREFIX .. "renegade_wizard_projectile_warp_dissipate"] = { family = "warp", clouds = { hsv(CLOUD.core_256be307), rgb(CLOUD.warp_clouds_f6f5e7c5, WARP_CLOUD) } },
-	[EFFECT_PREFIX .. "renegade_wizard_projectile_warp_impact"] = { family = "warp", clouds = { rgb(CLOUD.warp_clouds_f6f5e7c5, WARP_CLOUD) } },
-	[EFFECT_PREFIX .. "renegade_wizard_barrier_warp"] = { family = "warp", clouds = { rgb(CLOUD.warp_trail_acc82bbd, WARP_CLOUD) } },
+	[EFFECT_PREFIX .. "renegade_wizard_wall_nurgle"] = { family = "nurgle", clouds = list(warp_cloud(CLOUD.warp_b1a346c7), warp_cloud(CLOUD.warp_trail_acc82bbd)) },
+	[EFFECT_PREFIX .. "renegade_wizard_projectile_warp"] = { family = "warp", clouds = list(warp_cloud(CLOUD.warp_chunk_d1653945), warp_cloud(CLOUD.warp_b1a346c7)) },
+	[EFFECT_PREFIX .. "renegade_wizard_projectile_warp_dissipate"] = { family = "warp", clouds = list(hsv(CLOUD.core_256be307), warp_cloud(CLOUD.warp_clouds_f6f5e7c5)) },
+	[EFFECT_PREFIX .. "renegade_wizard_projectile_warp_impact"] = { family = "warp", clouds = warp_cloud(CLOUD.warp_clouds_f6f5e7c5) },
+	[EFFECT_PREFIX .. "renegade_wizard_barrier_warp"] = { family = "warp", clouds = warp_cloud(CLOUD.warp_trail_acc82bbd) },
 	[EFFECT_PREFIX .. "renegade_wizard_staff_anticipation_warp_shockwave_01"] = { family = "warp", clouds = { hsv(CLOUD.pulse_47f9f7e2) } },
-	[EFFECT_PREFIX .. "renegade_wizard_warp_forcepush_main"] = { family = "warp", clouds = { hsv(CLOUD.core_256be307), rgb(CLOUD.warp_chunk_d1653945, WARP_CLOUD) } },
+	[EFFECT_PREFIX .. "renegade_wizard_warp_forcepush_main"] = { family = "warp", clouds = list(hsv(CLOUD.core_256be307), warp_cloud(CLOUD.warp_chunk_d1653945)) },
 }
 
 -- Tint
@@ -306,7 +310,9 @@ local function apply_effect(world, particle_id, entry, t, done)
 					r, g, b = profile_rgb(profile, t)
 				end
 
-				World_set_particles_material_vector3(world, particle_id, cloud.cand, cloud.variable, Vector3(r, g, b))
+				local scale = cloud.scale
+
+				World_set_particles_material_vector3(world, particle_id, cloud.cand, cloud.variable, Vector3(r * scale, g * scale, b * scale))
 			end
 		end
 	end
