@@ -31,6 +31,36 @@ jobs:
           fi
           unzip -l "Painted-Prophet-${VERSION}.zip" | grep -q 'Painted Prophet/Painted Prophet.mod' \
             || { echo "Missing Painted Prophet.mod" && exit 1; }
+          rm -rf unpacked && unzip -q "Painted-Prophet-${VERSION}.zip" -d unpacked
+          python3 - <<'EOF'
+          import hashlib, os, re, sys
+          root = "unpacked/Painted Prophet"
+          lua = root + "/scripts/mods/Painted Prophet/"
+          bad = [f for f in ("Painted Prophet.lua", "Painted Prophet_data.lua", "Painted Prophet_localization.lua", "asset_redirect.lua",
+                             "effect_copies.lua", "copy_cache.lua") if not os.path.isfile(lua + f)]
+          bad += [f for f in ("bin/asset-redirect.dll", "payload/copies/manifest.lua", "payload/copies/copies.pack") if not os.path.isfile(root + "/" + f)]
+          if bad:
+              sys.exit("missing from the zip: " + ", ".join(bad))
+          main, data = open(lua + "Painted Prophet.lua").read(), open(root + "/payload/copies/manifest.lua").read()
+          field = lambda n: re.search(r'^\t%s = "([^"]+)"' % n, data, re.M).group(1)
+          streams = re.findall(r'^\t\t"([0-9a-f]{16})",$', data, re.M)
+          sizes = [int(re.search(r"^\thost_size = (\d+),", data, re.M).group(1))] + [int(n) for n in re.findall(r"^\t\t(\d+),$", data, re.M)]
+          hashes = [field("payload_sha256")] + streams
+          pack = open(root + "/payload/copies/copies.pack", "rb").read()
+          if len(sizes) != len(hashes) or sum(sizes) != len(pack) or len(streams) < 300:
+              sys.exit("copies.pack is %d bytes, its manifest lists %d files of %d bytes" % (len(pack), len(hashes), sum(sizes)))
+          at, bad = 0, []
+          for size, want_hash in zip(sizes, hashes):
+              if not hashlib.sha256(pack[at:at + size]).hexdigest().startswith(want_hash):
+                  bad.append("damaged pack entry " + want_hash)
+              at += size
+          want = {"payload/copies/copies.pack"} | set(re.findall(r'file = "(payload/[^"]+)"', main))
+          have = {os.path.relpath(os.path.join(b, f), root).replace(os.sep, "/") for b, _d, fs in os.walk(root + "/payload") for f in fs} - {"payload/copies/manifest.lua"}
+          bad += ["missing " + f for f in sorted(want - have)] + ["left over " + f for f in sorted(have - want)]
+          if bad:
+              sys.exit("payload does not match the mod: %s" % ", ".join(bad[:20]))
+          print("payload complete: %d files in the pack" % len(hashes))
+          EOF
           if unzip -l "Painted-Prophet-${VERSION}.zip" | grep -q '^ *l'; then
             echo "Symlink entry in zip - a symlink-mode .mod boot-crashes the game" && exit 1
           fi

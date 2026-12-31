@@ -1,4 +1,4 @@
-local LIB_VERSION = 10
+local LIB_VERSION = 11
 local INSTANCE_KEY = "__asset_redirect_instance"
 local CDEF_TYPE = "AssetRedirect_CDEF"
 local INSTALLED_CDEF_TYPE = "AssetRedirect_INSTALLED_CDEF"
@@ -15,6 +15,7 @@ local MAIN_WAIT_BUDGET_MS = 100
 local _G = _G
 local rawget = rawget
 local rawset = rawset
+local setmetatable = setmetatable
 local ipairs = ipairs
 local pairs = pairs
 local pcall = pcall
@@ -50,7 +51,7 @@ local instance = existing or {
 	candidates = {},
 	stock_hashes = {},
 	reported = {},
-	command_mod = nil,
+	command_owner = nil,
 	newer_available = nil,
 }
 
@@ -248,6 +249,20 @@ local function mod_folder(mod)
 	return mod:get_internal_data("load_order_name") or mod:get_name()
 end
 
+local function mod_named(name)
+	local get_mod = rawget(_G, "get_mod")
+
+	if not get_mod or type(name) ~= "string" then
+		return nil
+	end
+
+	return get_mod(name)
+end
+
+local function folder_of(reg)
+	return reg.folder or (reg.mod and mod_folder(reg.mod)) or reg.owner
+end
+
 local function file_record(stock)
 	local file = instance.files[stock]
 
@@ -265,7 +280,8 @@ local function note_candidate(mod, copy_version)
 
 	for _, candidate in ipairs(instance.candidates) do
 		if candidate.folder == folder then
-			candidate.mod = mod
+			candidate.owner = mod:get_name()
+			candidate.mod = nil
 
 			if copy_version > candidate.version then
 				candidate.version = copy_version
@@ -275,7 +291,7 @@ local function note_candidate(mod, copy_version)
 		end
 	end
 
-	local candidate = { folder = folder, version = copy_version, mod = mod }
+	local candidate = { folder = folder, version = copy_version, owner = mod:get_name() }
 
 	instance.candidates[#instance.candidates + 1] = candidate
 
@@ -365,6 +381,10 @@ local function fail_native(mod, reason, path)
 	instance.native_state = "unavailable"
 	instance.native_error = reason
 
+	if not mod then
+		return
+	end
+
 	mod:info("Asset Redirect library load failed from %s: %s", tostring(path), tostring(reason))
 
 	if not instance.native_told then
@@ -374,7 +394,7 @@ local function fail_native(mod, reason, path)
 end
 
 local function load_native(candidate)
-	local mod = candidate.mod
+	local mod = mod_named(candidate.owner)
 
 	if not ffi then
 		fail_native(mod, "Mods.lua.ffi is unavailable", DLL_NAME)
@@ -462,7 +482,11 @@ local function report(reg, reason)
 
 	instance.reported[key] = true
 
-	reg.mod:info("Asset Redirect left %s stock: %s", reg.stock, reason)
+	local mod = mod_named(reg.owner)
+
+	if mod then
+		mod:info("Asset Redirect left %s stock: %s", reg.stock, reason)
+	end
 end
 
 local function refuse(reg, reason)
@@ -501,7 +525,7 @@ local function payload_path_of(reg)
 		return file
 	end
 
-	return "mods/" .. mod_folder(reg.mod) .. "/" .. file
+	return "mods/" .. folder_of(reg) .. "/" .. file
 end
 
 local function field_error(spec)
@@ -808,7 +832,7 @@ local function apply_result(stock, item)
 
 	file.verified = true
 
-	local regs = instance.verify_regs[stock] or {}
+	local regs = instance.verify_regs and instance.verify_regs[stock] or {}
 
 	if item.timed_out == true then
 		for _, reg in ipairs(regs) do
@@ -1032,6 +1056,7 @@ local function finish_verify(block)
 	end
 
 	instance.verifying = false
+	instance.verify_regs = {}
 	instance.verify_ms = tonumber(result.elapsed_ms)
 	instance.verify_hashed = tonumber(result.hashed_bytes)
 	instance.verify_pinned = tonumber(result.pinned)
@@ -1077,7 +1102,11 @@ local function bind_best()
 	local bound = instance.native_candidate
 
 	if instance.committing and instance.native_state == "ready" and best and bound and best.version > bound.version then
-		best.mod:info("Asset Redirect library %d in %s runs with the DLL bound early from %s (library %d)", best.version, tostring(best.folder), tostring(bound.folder), bound.version)
+		local mod = mod_named(best.owner)
+
+		if mod then
+			mod:info("Asset Redirect library %d in %s runs with the DLL bound early from %s (library %d)", best.version, tostring(best.folder), tostring(bound.folder), bound.version)
+		end
 	end
 end
 
@@ -1305,7 +1334,11 @@ local function trace_command(mod, choice)
 end
 
 function core.command(sub, choice)
-	local mod = instance.command_mod
+	local mod = mod_named(instance.command_owner)
+
+	if not mod then
+		return
+	end
 
 	if sub == "trace" then
 		trace_command(mod, choice)
@@ -1317,14 +1350,16 @@ function core.command(sub, choice)
 end
 
 local function ensure_command(mod)
-	local current = instance.command_mod
-	local get_mod = rawget(_G, "get_mod")
+	local holder = instance.command_holder
+	local current = holder and holder[1]
 
-	if current and get_mod and get_mod(current:get_name()) == current then
+	if current and mod_named(instance.command_owner) == current then
 		return
 	end
 
-	instance.command_mod = mod
+	instance.command_mod = nil
+	instance.command_owner = mod:get_name()
+	instance.command_holder = setmetatable({ mod }, { __mode = "v" })
 
 	mod:command("asset_redirect", "Asset Redirect: list redirected files and their states. Add trace on, trace off or trace dump for the file trace.", function(...)
 		return instance.core.command(...)
@@ -1352,7 +1387,8 @@ function core.register(mod, spec, copy_version)
 		file.regs[#file.regs + 1] = reg
 	end
 
-	reg.mod = mod
+	reg.mod = nil
+	reg.folder = mod_folder(mod)
 	reg.spec = spec
 	reg.priority = is_table and type(spec.priority) == "number" and spec.priority or 0
 	reg.contract = is_table and spec.contract or nil
